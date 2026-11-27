@@ -5,6 +5,7 @@ node_modules/
 .env
 .env.*
 .env.staging
+!.env.example
 
 # Logs
 npm-debug.log*

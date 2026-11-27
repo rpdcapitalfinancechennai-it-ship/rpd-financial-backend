@@ -24,7 +24,11 @@ app.use(morgan('dev'));
 app.use(bodyParser.json());
 
 // MongoDB connection
-const uri = process.env.MONGO_URI || "mongodb+srv://rpdcapitalfinanceoffice_db_user:rpddatabase@rpd.azqjbtb.mongodb.net/rpd-financial?retryWrites=true&w=majority&appName=rpd";
+const uri = process.env.MONGO_URI;
+if (!uri) {
+  console.error("MONGO_URI is not set. Create a .env file (see .env.example).");
+  process.exit(1);
+}
 mongoose.connect(uri)
   .then(() => console.log("MongoDB connected"))
   .catch(err => console.log("MongoDB connection error:", err));

@@ -4,7 +4,10 @@ const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
-const JWT_SECRET = "supersecretkey"; // production: use .env
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  throw new Error("JWT_SECRET is not set. Create a .env file (see .env.example).");
+}
 
 // Register
 router.post("/register", async (req, res) => {
