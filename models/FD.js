@@ -27,7 +27,11 @@ const ReceiptSchema = new mongoose.Schema({
   transactionId: { type: String, trim: true},
   accountDetails : { type: String, trim: true},
   downloads: [{ at: { type: Date, default: Date.now }, filePath: String }],
-  monthlyInterest : Number
+  monthlyInterest : Number,
+  address: String,
+  certificateNo: { type: String, unique: true, sparse: true },
+  closureDate: Date,
+  closureAmount: Number
 }, { 
   timestamps: true,
   collection: 'fds'   

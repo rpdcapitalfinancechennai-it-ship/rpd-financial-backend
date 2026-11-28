@@ -13,7 +13,7 @@ function formatAmount(amount) {
 // ✅ Custom Header
 function drawHeader(doc) {
   const logoPath = path.join(__dirname, '../assets/logo.png');
-  try { doc.image(logoPath, 40, 30, { width: 130 }); } catch (_) {}
+  try { doc.image(logoPath, 40, 30, { width: 100 }); } catch (_) {}
 
   const headerTop = 40;
 
@@ -35,7 +35,7 @@ function drawHeader(doc) {
   doc.moveDown(3);
   doc.fontSize(14).font('Times-Bold')
      .text('RECEIPT', { align: 'center', underline: true })
-     .moveDown(4);
+     .moveDown(2);
 }
 
 function chitPdf(res, data) {
@@ -65,7 +65,7 @@ function chitPdf(res, data) {
 
   const leftX = 40;
   const rightX = 330;
-  const startY = 230;
+  const startY = doc.y; // wherever the header actually ended
   const labelWidth = 130;
   const gap = 25;
 

@@ -12,6 +12,11 @@ function buildFDReceipt(seq) {
   return `RPD/FD/${1000 + seq}`;
 }
 
+// 🔹 FD No Due Certificate number builder (global sequence)
+function buildFDNoDueCertNo(seq) {
+  return `RPD/FD/NDC/${1000 + seq}`;
+}
 
 
-module.exports = { nextSequence, buildFDReceipt };
+
+module.exports = { nextSequence, buildFDReceipt, buildFDNoDueCertNo };

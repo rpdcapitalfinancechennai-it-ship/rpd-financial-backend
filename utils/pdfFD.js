@@ -9,7 +9,7 @@ function formatDate(d) {
 // ✅ Custom Header
 function drawHeader(doc) {
   const logoPath = path.join(__dirname, '../assets/logo.png');
-  try {doc.image(logoPath, 40, 30, { width: 130 }); } catch (_) {} // logo a bit lower & bigger
+  try {doc.image(logoPath, 40, 30, { width: 100 }); } catch (_) {} // logo a bit lower & bigger
 
   const headerTop = 40;
 
@@ -66,7 +66,7 @@ function fdPdf(res, data) {
 
   const leftX = 40;
   const rightX = 330;
-  const startY = 200;
+  const startY = doc.y; // wherever the header actually ended
   const gap = 23; // default gap
   const labelWidth = 130;
 

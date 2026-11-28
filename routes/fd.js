@@ -1,7 +1,8 @@
 const express = require('express');
 const FD = require('../models/FD');
-const { buildFDReceipt, nextSequence } = require('../utils/numberRules');
+const { buildFDReceipt, buildFDNoDueCertNo, nextSequence } = require('../utils/numberRules');
 const { fdPdf } = require('../utils/pdfFD');
+const { noDueCertificatePdf } = require('../utils/pdfFDNoDue');
 
 const router = express.Router();
 
@@ -60,4 +61,63 @@ router.get('/:id/pdf', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// Record FD closure/settlement and issue a No Due Certificate
+router.post('/:id/no-due-certificate', async (req, res) => {
+  try {
+    const fd = await FD.findById(req.params.id);
+    if (!fd) return res.status(404).json({ error: "fd not found" });
+
+    const { closureDate, closureAmount, address } = req.body;
+    if (!closureDate || !closureAmount) {
+      return res.status(400).json({ error: "closureDate and closureAmount are required" });
+    }
+
+    if (!fd.certificateNo) {
+      const last = await FD.findOne({ certificateNo: { $exists: true, $ne: null } })
+        .sort({ createdAt: -1 })
+        .lean();
+
+      let seq = 0;
+      if (last && last.certificateNo) {
+        const match = last.certificateNo.match(/(\d+)$/);
+        if (match) seq = parseInt(match[1], 10) - 1000;
+      }
+      fd.certificateNo = buildFDNoDueCertNo(nextSequence(seq));
+    }
+
+    fd.closureDate = new Date(closureDate);
+    fd.closureAmount = Number(closureAmount);
+    if (address) fd.address = address;
+
+    await fd.save();
+    res.status(200).json(fd);
+
+  } catch (e) {
+    console.error("No Due Certificate error:", e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/:id/no-due-certificate/pdf', async (req, res) => {
+  try {
+    const fd = await FD.findById(req.params.id);
+    if (!fd) return res.status(404).json({ error: "fd not found" });
+
+    if (!fd.certificateNo || !fd.closureDate) {
+      return res.status(400).json({ error: "Closure details not recorded yet. Submit closure info first." });
+    }
+
+    const filePath = noDueCertificatePdf(res, fd);
+    console.log("No Due Certificate PDF saved at:", filePath);
+
+    fd.downloads.push({ at: new Date(), filePath });
+    await fd.save();
+
+  } catch (err) {
+    console.error("No Due Certificate PDF generation error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = router;

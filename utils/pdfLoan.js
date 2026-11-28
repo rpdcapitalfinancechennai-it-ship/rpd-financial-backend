@@ -85,7 +85,7 @@ function formatDate(d) {
 // ✅ Custom Header
 function drawHeader(doc) {
   const logoPath = path.join(__dirname, '../assets/logo.png');
-  try { doc.image(logoPath, 40, 30, { width: 130 }); } catch (_) {} // logo a bit lower & bigger
+  try { doc.image(logoPath, 40, 30, { width: 100 }); } catch (_) {} // logo a bit lower & bigger
 
   // Move header block slightly down (y = 40 → top margin)
   const headerTop = 40;
@@ -113,7 +113,7 @@ function drawHeader(doc) {
   doc.moveDown(3);
   doc.fontSize(14).font('Times-Bold')
      .text('RECEIPT', { align: 'center', underline: true })
-     .moveDown(4);
+     .moveDown(2);
 }
 
 
@@ -143,7 +143,7 @@ function loanPdf(res, data) {
 
 const leftX = 40;
 const rightX = 330;
-const startY = 230;
+const startY = doc.y; // wherever the header actually ended
 const gap = 23; // default gap
 const labelWidth = 130;
 
