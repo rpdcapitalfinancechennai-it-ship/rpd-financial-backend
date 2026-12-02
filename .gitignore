@@ -32,3 +32,6 @@ Thumbs.db
 # Coverage and test outputs
 coverage/
 *.test.js
+
+# Generated receipt/certificate PDFs — runtime output, not source
+receipts/
