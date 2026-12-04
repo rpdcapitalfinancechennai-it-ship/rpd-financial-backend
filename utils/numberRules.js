@@ -17,6 +17,11 @@ function buildFDNoDueCertNo(seq) {
   return `RPD/FD/NDC/${1000 + seq}`;
 }
 
+// 🔹 Loan No Due Certificate number builder (global sequence)
+function buildLoanNoDueCertNo(seq) {
+  return `RPD/L/NDC/${1000 + seq}`;
+}
 
 
-module.exports = { nextSequence, buildFDReceipt, buildFDNoDueCertNo };
+
+module.exports = { nextSequence, buildFDReceipt, buildFDNoDueCertNo, buildLoanNoDueCertNo };

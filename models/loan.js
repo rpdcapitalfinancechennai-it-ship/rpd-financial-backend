@@ -73,7 +73,11 @@ const loanSchema = new mongoose.Schema(
         at: { type: Date, default: Date.now },
         filePath: { type: String, trim: true }
       }
-    ]
+    ],
+    address: String,
+    certificateNo: { type: String, unique: true, sparse: true },
+    closureDate: Date,
+    closureAmount: Number
   },
   { timestamps: true,
     collection: 'loans'

@@ -1,6 +1,8 @@
 const express = require('express');
 const Loan = require('../models/loan');
 const { loanPdf } = require('../utils/pdfLoan'); // adjust path if utils is elsewhere
+const { loanNoDueCertificatePdf } = require('../utils/pdfLoanNoDue');
+const { buildLoanNoDueCertNo, nextSequence } = require('../utils/numberRules');
 
 const router = express.Router();
 
@@ -92,4 +94,63 @@ router.get('/:id/pdf', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// Record loan closure/settlement and issue a No Due Certificate
+router.post('/:id/no-due-certificate', async (req, res) => {
+  try {
+    const loan = await Loan.findById(req.params.id);
+    if (!loan) return res.status(404).json({ error: "Loan not found" });
+
+    const { closureDate, closureAmount, address } = req.body;
+    if (!closureDate || !closureAmount) {
+      return res.status(400).json({ error: "closureDate and closureAmount are required" });
+    }
+
+    if (!loan.certificateNo) {
+      const last = await Loan.findOne({ certificateNo: { $exists: true, $ne: null } })
+        .sort({ createdAt: -1 })
+        .lean();
+
+      let seq = 0;
+      if (last && last.certificateNo) {
+        const match = last.certificateNo.match(/(\d+)$/);
+        if (match) seq = parseInt(match[1], 10) - 1000;
+      }
+      loan.certificateNo = buildLoanNoDueCertNo(nextSequence(seq));
+    }
+
+    loan.closureDate = new Date(closureDate);
+    loan.closureAmount = Number(closureAmount);
+    if (address) loan.address = address;
+
+    await loan.save();
+    res.status(200).json(loan);
+
+  } catch (e) {
+    console.error("Loan No Due Certificate error:", e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/:id/no-due-certificate/pdf', async (req, res) => {
+  try {
+    const loan = await Loan.findById(req.params.id);
+    if (!loan) return res.status(404).json({ error: "Loan not found" });
+
+    if (!loan.certificateNo || !loan.closureDate) {
+      return res.status(400).json({ error: "Closure details not recorded yet. Submit closure info first." });
+    }
+
+    const filePath = loanNoDueCertificatePdf(res, loan);
+    console.log("Loan No Due Certificate PDF saved at:", filePath);
+
+    loan.downloads.push({ at: new Date(), filePath });
+    await loan.save();
+
+  } catch (err) {
+    console.error("Loan No Due Certificate PDF generation error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = router;
