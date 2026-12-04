@@ -262,20 +262,29 @@ const adminEmailHtml = `
          SEND EMAILS
       ----------------------- */
 
-      await resend.emails.send({
+      const adminResult = await resend.emails.send({
         from: "RPD Capital Finance <onboarding@resend.dev>",
         to: "rpdcapitalfinanceoffice@gmail.com",
         reply_to: email,
         subject: `New Enquiry — ${service} from ${name}`,
         html: adminEmailHtml
       });
+      if (adminResult.error) console.error("ADMIN EMAIL FAILED:", adminResult.error);
 
-      await resend.emails.send({
+      const userResult = await resend.emails.send({
         from: "RPD Capital Finance <onboarding@resend.dev>",
         to: email,
         subject: "We received your enquiry — RPD Capital Finance",
         html: emailWrapper(userContent)
       });
+      if (userResult.error) console.error("CUSTOMER EMAIL FAILED:", userResult.error);
+
+      // The enquiry is already saved above regardless of email outcome —
+      // only report failure if the admin notification (the one that
+      // actually needs to reach staff) didn't go out.
+      if (adminResult.error) {
+        return res.status(500).json({ success: false, message: "Email sending failed" });
+      }
 
       res.json({ success: true, message: "Enquiry submitted successfully" });
 
