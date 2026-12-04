@@ -267,7 +267,7 @@ const adminEmailHtml = `
         to: "rpdcapitalfinanceoffice@gmail.com",
         reply_to: email,
         subject: `New Enquiry — ${service} from ${name}`,
-        html: emailWrapper(adminContent)
+        html: adminEmailHtml
       });
 
       await resend.emails.send({

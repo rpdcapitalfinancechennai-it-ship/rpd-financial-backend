@@ -39,19 +39,14 @@ function drawHeader(doc) {
      .moveDown(1);
 }
 
-function drawFooter(doc) {
+function drawFooter(doc, footerTop) {
   const margin = 60;
   const stampWidth = 130;
-  const signWidth = 130;
-  const footerTop = doc.page.height - 170;
+  if (footerTop === undefined) footerTop = doc.page.height - 170;
 
   const stampPath = path.join(__dirname, '../assets/stamp.png');
-  const signPath = path.join(__dirname, '../assets/sign.png');
 
   try { doc.image(stampPath, margin, footerTop, { width: stampWidth }); } catch (_) {}
-
-  const signX = doc.page.width - signWidth - margin;
-  try { doc.image(signPath, signX, footerTop, { width: signWidth }); } catch (_) {}
 
   const textY = footerTop + 70;
 
@@ -59,12 +54,6 @@ function drawFooter(doc) {
      .text('RPD – For Safe, Steady, Stable Growths', margin, textY, {
        width: stampWidth + 50,
        align: 'left'
-     });
-
-  doc.fontSize(11).font('Times-Bold')
-     .text('(Authorised Signatory)', signX, textY, {
-       width: signWidth,
-       align: 'center'
      });
 }
 
@@ -100,8 +89,8 @@ function noDueCertificatePdf(res, data) {
   drawHeader(doc);
 
   const leftX = 40;
-  const rightX = 330;
-  const dateX = 350;
+  const rightX = 385;
+  const dateX = 405;
   const padding = 6;
 
   // FD Account No / Date row — value placed right after the label's
@@ -183,30 +172,20 @@ function noDueCertificatePdf(res, data) {
        leftX, y, { width: pageWidth - 80, align: 'left' }
      );
 
-  y = doc.y + 12;
+  // Signature row sits at a fixed position just above the seal (not right
+  // after the declaration text), so it never floats up the page leaving a
+  // big gap before the footer — same footerZoneStart math either way,
+  // since it only depends on page height, not content.
+  y = footerZoneStart - 65;
 
-  doc.font('Times-Bold').fontSize(11).text('For RPD CAPITAL FINANCE', leftX, y);
-  y += 20;
-  doc.font('Times-Roman').fontSize(11).text('Name :', leftX, y);
-  doc.font('Times-Roman').fontSize(11).text('Authorised Signature :', rightX, y);
+  doc.font('Times-Roman').fontSize(11).text('Authorised for RPD :', leftX, y);
+  doc.font('Times-Roman').fontSize(11).text('Customer Signature :', rightX, y);
 
-  y += 20;
-  doc.moveTo(leftX, y).lineTo(pageWidth - leftX, y).stroke();
-  y += 8;
+  const signPath = path.join(__dirname, '../assets/sign.png');
+  try { doc.image(signPath, leftX, y + 16, { width: 100 }); } catch (_) {}
 
-  doc.font('Times-Bold').fontSize(12)
-     .text('CUSTOMER ACKNOWLEDGEMENT', leftX, y, { width: pageWidth - 80, align: 'center', underline: true });
-  y = doc.y + 8;
-
-  doc.font('Times-Roman').fontSize(11)
-     .text(
-       'I hereby acknowledge receipt of the settled Fixed Deposit amount and confirm that there are no further dues payable to me in respect of the above FD account.',
-       leftX, y, { width: pageWidth - 80, align: 'left' }
-     );
-  y = doc.y + 14;
-
-  doc.font('Times-Roman').fontSize(11).text('Customer Signature :', leftX, y);
-
+  // Seal stays anchored to the bottom of the page, same fixed position as
+  // every other receipt, regardless of how much content is above it.
   if (!needsNewPage) drawFooter(doc);
 
   doc.end();
