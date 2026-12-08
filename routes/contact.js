@@ -11,7 +11,9 @@ module.exports = () => {
 
     try {
 
-      const { name, email, phone, service, message } = req.body;
+      const { name, email, phone, service, message, submissionId } = req.body;
+
+      const ALLOWED_SERVICES = ["Loans", "Enterprises", "Travel Zone", "Insurance"];
 
       if (!name || !email || !service || !message) {
         return res.status(400).json({
@@ -20,12 +22,31 @@ module.exports = () => {
         });
       }
 
+      if (!ALLOWED_SERVICES.includes(service)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid service selected"
+        });
+      }
+
       /* -----------------------
          SAVE TO MONGODB
       ----------------------- */
 
-      const enquiry = new Enquiry({ name, email, phone, service, message });
-      await enquiry.save();
+      // submissionId is reused by the frontend across retries of the same
+      // attempt (e.g. the response was lost but the save already
+      // succeeded), so a matching retry must reuse that record instead of
+      // inserting a duplicate. It also doubles as a recovery path: a
+      // retry that lands on an already-saved, not-yet-notified enquiry
+      // gets another attempt at the office notification email below.
+      let enquiry = submissionId
+        ? await Enquiry.findOne({ submissionId })
+        : null;
+
+      if (!enquiry) {
+        enquiry = new Enquiry({ name, email, phone, service, message, submissionId });
+        await enquiry.save();
+      }
 
       /* -----------------------
          SHARED STYLES
@@ -262,30 +283,48 @@ const adminEmailHtml = `
          SEND EMAILS
       ----------------------- */
 
-      const adminResult = await resend.emails.send({
-        from: "RPD Capital Finance <onboarding@resend.dev>",
-        to: "rpdcapitalfinanceoffice@gmail.com",
-        reply_to: email,
-        subject: `New Enquiry — ${service} from ${name}`,
-        html: adminEmailHtml
-      });
-      if (adminResult.error) console.error("ADMIN EMAIL FAILED:", adminResult.error);
-
-      const userResult = await resend.emails.send({
-        from: "RPD Capital Finance <onboarding@resend.dev>",
-        to: email,
-        subject: "We received your enquiry — RPD Capital Finance",
-        html: emailWrapper(userContent)
-      });
-      if (userResult.error) console.error("CUSTOMER EMAIL FAILED:", userResult.error);
-
-      // The enquiry is already saved above regardless of email outcome —
-      // only report failure if the admin notification (the one that
-      // actually needs to reach staff) didn't go out.
-      if (adminResult.error) {
-        return res.status(500).json({ success: false, message: "Email sending failed" });
+      // Each send is caught locally — a thrown exception here (network,
+      // DNS, timeout) must not reach the outer catch below, which would
+      // 500 a request whose enquiry was already saved and prompt a
+      // duplicate-creating retry. Same reasoning as the .error branch.
+      // Skipped when a prior attempt already got the admin notified —
+      // only a not-yet-notified retry gets another attempt.
+      if (!enquiry.adminNotified) {
+        try {
+          const adminResult = await resend.emails.send({
+            from: "RPD Capital Finance <onboarding@resend.dev>",
+            to: "rpdcapitalfinanceoffice@gmail.com",
+            reply_to: email,
+            subject: `New Enquiry — ${service} from ${name}`,
+            html: adminEmailHtml
+          });
+          if (adminResult.error) {
+            console.error("ADMIN EMAIL FAILED:", adminResult.error);
+          } else {
+            enquiry.adminNotified = true;
+            await enquiry.save();
+          }
+        } catch (err) {
+          console.error("ADMIN EMAIL THREW:", err);
+        }
       }
 
+      try {
+        const userResult = await resend.emails.send({
+          from: "RPD Capital Finance <onboarding@resend.dev>",
+          to: email,
+          subject: "We received your enquiry — RPD Capital Finance",
+          html: emailWrapper(userContent)
+        });
+        if (userResult.error) console.error("CUSTOMER EMAIL FAILED:", userResult.error);
+      } catch (err) {
+        console.error("CUSTOMER EMAIL THREW:", err);
+      }
+
+      // The enquiry is already saved by this point — that's what the
+      // customer is actually waiting to hear confirmed. adminNotified
+      // tracks delivery separately so staff can catch any enquiry whose
+      // office notification didn't go out, by either failure mode.
       res.json({ success: true, message: "Enquiry submitted successfully" });
 
     } catch (error) {

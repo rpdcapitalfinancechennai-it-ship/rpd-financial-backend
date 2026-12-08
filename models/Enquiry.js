@@ -11,6 +11,17 @@ const enquirySchema = new mongoose.Schema({
   createdAt: {
     type: Date,
     default: Date.now
+  },
+
+  adminNotified: {
+    type: Boolean,
+    default: false
+  },
+
+  submissionId: {
+    type: String,
+    unique: true,
+    sparse: true
   }
 
 });
