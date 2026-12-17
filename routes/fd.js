@@ -68,14 +68,21 @@ router.post('/:id/no-due-certificate', async (req, res) => {
     const fd = await FD.findById(req.params.id);
     if (!fd) return res.status(404).json({ error: "fd not found" });
 
+    // Lock: a certificate is already issued, so change nothing and send the saved details.
+    if (fd.certificateNo) return res.status(200).json(fd);
+
     const { closureDate, closureAmount, address } = req.body;
     if (!closureDate || !closureAmount) {
       return res.status(400).json({ error: "closureDate and closureAmount are required" });
     }
 
     if (!fd.certificateNo) {
-      const last = await FD.findOne({ certificateNo: { $exists: true, $ne: null } })
-        .sort({ createdAt: -1 })
+      // Take the highest certificate number, not the newest FD: certificates are
+      // issued at closure, in any order. The regex skips wrongly typed numbers
+      // (\z is the very end of the text). numericOrdering puts 10000 above 9999.
+      const last = await FD.findOne({ certificateNo: { $regex: '^RPD/FD/NDC/[0-9]+\\z' } })
+        .collation({ locale: 'en', numericOrdering: true })
+        .sort({ certificateNo: -1 })
         .lean();
 
       let seq = 0;

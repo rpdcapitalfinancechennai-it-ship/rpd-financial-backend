@@ -26,7 +26,7 @@ router.get('/', async (req, res) => {
     const data = await Model.find({
       createdAt: { $gte: startDate, $lte: endDate }
     })
-      .select("receiptNo chitGroup accountNo loanNo createdAt downloads");
+      .select("receiptNo chitGroup accountNo loanNo createdAt downloads certificateNo closureDate");
 
     res.json(data);
   } catch (e) {
