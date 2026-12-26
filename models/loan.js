@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { noDueCertificateFields } = require('./noDueCertificate');
 
 const loanSchema = new mongoose.Schema(
   {
@@ -75,9 +76,7 @@ const loanSchema = new mongoose.Schema(
       }
     ],
     address: String,
-    certificateNo: { type: String, unique: true, sparse: true },
-    closureDate: Date,
-    closureAmount: Number
+    ...noDueCertificateFields
   },
   { timestamps: true,
     collection: 'loans'

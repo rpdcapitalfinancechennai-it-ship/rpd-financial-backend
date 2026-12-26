@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { noDueCertificateFields } = require('./noDueCertificate');
 
 const ReceiptSchema = new mongoose.Schema({
   type: { type: String, enum: ['FD','LOAN','CHIT'], required: true },
@@ -29,9 +30,7 @@ const ReceiptSchema = new mongoose.Schema({
   downloads: [{ at: { type: Date, default: Date.now }, filePath: String }],
   monthlyInterest : Number,
   address: String,
-  certificateNo: { type: String, unique: true, sparse: true },
-  closureDate: Date,
-  closureAmount: Number
+  ...noDueCertificateFields
 }, { 
   timestamps: true,
   collection: 'fds'   
