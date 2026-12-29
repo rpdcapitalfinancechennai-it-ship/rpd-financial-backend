@@ -1,10 +1,33 @@
 const express = require('express');
 const FD = require('../models/FD');
-const { buildFDReceipt, buildFDNoDueCertNo, nextSequence } = require('../utils/numberRules');
+const { buildFDReceipt, nextSequence } = require('../utils/numberRules');
 const { fdPdf } = require('../utils/pdfFD');
-const { noDueCertificatePdf } = require('../utils/pdfFDNoDue');
+const { registerNoDueCertificateRoutes } = require('./noDueCertificateRoutes');
+const { FD_CERTIFICATE } = require('../config/noDueCertificateTypes');
 
 const router = express.Router();
+
+// The fields of the FD form: the only ones a new FD is created from. The request is not copied as it is:
+// the receipt number, the download list and the No Due Certificate fields (number, closure details, log)
+// are set by the server, so a request can never create an FD that already holds a certificate.
+const FD_FORM_FIELDS = [
+  'customerId', 'name', 'contact', 'date', 'accountNo',
+  'receivedWithThanksFrom', 'jointly', 'under',
+  'receivedDate', 'receivedAmount', 'period', 'roiPerAnnum',
+  'interestPayable', 'paymentDueDate', 'monthlyInterest', 'monthlyInterestDate',
+  'paymentDueAmount', 'payableTo',
+  'nomineeName', 'nomineeAddress', 'guardianName', 'guardianAddress',
+  'transactionId', 'accountDetails', 'address',
+];
+
+// The listed fields of `body`, and nothing else.
+function pickFields(body, fields) {
+  const picked = {};
+  for (const field of fields) {
+    if (body[field] !== undefined) picked[field] = body[field];
+  }
+  return picked;
+}
 
 router.post('/', async (req, res) => {
   try {
@@ -29,7 +52,7 @@ router.post('/', async (req, res) => {
     // Create FD
     const saved = await FD.create({
       type: 'FD',
-      ...data,
+      ...pickFields(data, FD_FORM_FIELDS),
       date: new Date(data.date),
       receivedDate: data.receivedDate ? new Date(data.receivedDate) : null,
       paymentDueDate: data.paymentDueDate ? new Date(data.paymentDueDate) : null,
@@ -62,62 +85,7 @@ router.get('/:id/pdf', async (req, res) => {
   }
 });
 
-// Record FD closure/settlement and issue a No Due Certificate
-router.post('/:id/no-due-certificate', async (req, res) => {
-  try {
-    const fd = await FD.findById(req.params.id);
-    if (!fd) return res.status(404).json({ error: "fd not found" });
-
-    const { closureDate, closureAmount, address } = req.body;
-    if (!closureDate || !closureAmount) {
-      return res.status(400).json({ error: "closureDate and closureAmount are required" });
-    }
-
-    if (!fd.certificateNo) {
-      const last = await FD.findOne({ certificateNo: { $exists: true, $ne: null } })
-        .sort({ createdAt: -1 })
-        .lean();
-
-      let seq = 0;
-      if (last && last.certificateNo) {
-        const match = last.certificateNo.match(/(\d+)$/);
-        if (match) seq = parseInt(match[1], 10) - 1000;
-      }
-      fd.certificateNo = buildFDNoDueCertNo(nextSequence(seq));
-    }
-
-    fd.closureDate = new Date(closureDate);
-    fd.closureAmount = Number(closureAmount);
-    if (address) fd.address = address;
-
-    await fd.save();
-    res.status(200).json(fd);
-
-  } catch (e) {
-    console.error("No Due Certificate error:", e);
-    res.status(500).json({ error: e.message });
-  }
-});
-
-router.get('/:id/no-due-certificate/pdf', async (req, res) => {
-  try {
-    const fd = await FD.findById(req.params.id);
-    if (!fd) return res.status(404).json({ error: "fd not found" });
-
-    if (!fd.certificateNo || !fd.closureDate) {
-      return res.status(400).json({ error: "Closure details not recorded yet. Submit closure info first." });
-    }
-
-    const filePath = noDueCertificatePdf(res, fd);
-    console.log("No Due Certificate PDF saved at:", filePath);
-
-    fd.downloads.push({ at: new Date(), filePath });
-    await fd.save();
-
-  } catch (err) {
-    console.error("No Due Certificate PDF generation error:", err);
-    res.status(500).json({ error: err.message });
-  }
-});
+// No Due Certificate: issue, edit, delete and download. Shared with loans, see noDueCertificateRoutes.js
+registerNoDueCertificateRoutes(router, FD_CERTIFICATE);
 
 module.exports = router;
