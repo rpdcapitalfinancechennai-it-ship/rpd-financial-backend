@@ -7,6 +7,28 @@ const { FD_CERTIFICATE } = require('../config/noDueCertificateTypes');
 
 const router = express.Router();
 
+// The fields of the FD form: the only ones a new FD is created from. The request is not copied as it is:
+// the receipt number, the download list and the No Due Certificate fields (number, closure details, log)
+// are set by the server, so a request can never create an FD that already holds a certificate.
+const FD_FORM_FIELDS = [
+  'customerId', 'name', 'contact', 'date', 'accountNo',
+  'receivedWithThanksFrom', 'jointly', 'under',
+  'receivedDate', 'receivedAmount', 'period', 'roiPerAnnum',
+  'interestPayable', 'paymentDueDate', 'monthlyInterest', 'monthlyInterestDate',
+  'paymentDueAmount', 'payableTo',
+  'nomineeName', 'nomineeAddress', 'guardianName', 'guardianAddress',
+  'transactionId', 'accountDetails', 'address',
+];
+
+// The listed fields of `body`, and nothing else.
+function pickFields(body, fields) {
+  const picked = {};
+  for (const field of fields) {
+    if (body[field] !== undefined) picked[field] = body[field];
+  }
+  return picked;
+}
+
 router.post('/', async (req, res) => {
   try {
     const data = req.body;
@@ -30,7 +52,7 @@ router.post('/', async (req, res) => {
     // Create FD
     const saved = await FD.create({
       type: 'FD',
-      ...data,
+      ...pickFields(data, FD_FORM_FIELDS),
       date: new Date(data.date),
       receivedDate: data.receivedDate ? new Date(data.receivedDate) : null,
       paymentDueDate: data.paymentDueDate ? new Date(data.paymentDueDate) : null,
@@ -63,7 +85,7 @@ router.get('/:id/pdf', async (req, res) => {
   }
 });
 
-// No Due Certificate: issue, cancel, reissue and download. Shared with loans, see noDueCertificateRoutes.js
+// No Due Certificate: issue, edit, delete and download. Shared with loans, see noDueCertificateRoutes.js
 registerNoDueCertificateRoutes(router, FD_CERTIFICATE);
 
 module.exports = router;

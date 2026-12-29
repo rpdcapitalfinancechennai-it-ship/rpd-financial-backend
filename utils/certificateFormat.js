@@ -5,11 +5,13 @@
 const formatDay = (value) =>
   value ? new Date(value).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : '';
 
-// A real moment in time (for example when a certificate was cancelled) is shown as the office's day.
-const formatMoment = (value) =>
-  value ? new Date(value).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) : '';
+// Whole amounts print as they are (Rs. 1,12,000). An amount with paise always prints both decimals
+// (Rs. 1,234.50, never Rs. 1,234.5).
+const formatAmount = (amount) => {
+  if (!amount) return '';
+  const number = Number(amount);
+  const decimals = Number.isInteger(number) ? 0 : 2;
+  return `Rs. ${number.toLocaleString('en-IN', { minimumFractionDigits: decimals, maximumFractionDigits: 2 })}`;
+};
 
-const formatAmount = (amount) =>
-  amount ? `Rs. ${Number(amount).toLocaleString('en-IN')}` : '';
-
-module.exports = { formatDay, formatMoment, formatAmount };
+module.exports = { formatDay, formatAmount };

@@ -5,15 +5,23 @@ const { renderNoDueCertificate } = require('../utils/pdfNoDueCertificate');
 
 // Adds the No Due Certificate endpoints to an FD or Loan router. Same endpoints, same rules for both:
 //
-//   GET  /:id/no-due-certificate                    the certificate, its history, and the screen's labels and limits
-//   POST /:id/no-due-certificate                    issue (changes nothing if one already exists)
-//   POST /:id/no-due-certificate/cancel             sign-in needed. body: certificateNo, reason
-//   POST /:id/no-due-certificate/reissue            sign-in needed. body: certificateNo, reason, closureDate, closureAmount, address
-//   GET  /:id/no-due-certificate/pdf                the active certificate
-//   GET  /:id/no-due-certificate/history/:n/pdf     a cancelled certificate, watermarked CANCELLED
+//   GET    /:id/no-due-certificate                  open.     the certificate (if any) and the screen's labels and limits
+//   POST   /:id/no-due-certificate                  sign-in.  issue. body: closureDate, closureAmount, address,
+//                                                             and for a loan loanFullyRepaid (true)
+//                                                             (changes nothing if the record already has a certificate)
+//   PUT    /:id/no-due-certificate                  sign-in.  edit. body: certificateNo, closureDate, closureAmount
+//   DELETE /:id/no-due-certificate?certificateNo=   sign-in.  delete (soft delete): the number is retired for ever
+//   GET    /:id/no-due-certificate/pdf              open.     the certificate, drawn fresh from the saved record
 //
-// Status codes: 200 done, 201 issued, 400 a field to correct (with `fields`), 401 sign in,
-// 404 not found, 409 the certificate changed meanwhile, 503 too many at once.
+// GET stays open because a browser link cannot send a token. No open reply carries the certificate log
+// or a staff e-mail. Every change is written to the log with the signed-in user (req.user).
+//
+// Status codes: 200 done (or nothing to change), 201 issued, 400 a field to correct (with `fields`) or
+// no certificate to download yet, 401 sign in, 404 not found (the record, or its certificate),
+// 409 the certificate on the screen is no longer the current one (or the change lost the race 5 times),
+// 503 too many issued at once.
+// PUT and DELETE answer in this order: unknown record 404, record without a certificate 404,
+// wrong or missing input 400, certificate number not the current one 409.
 function registerNoDueCertificateRoutes(router, type) {
   const service = createNoDueCertificateService(type);
 
@@ -35,34 +43,27 @@ function registerNoDueCertificateRoutes(router, type) {
     }
   };
 
-  const sendPdf = (res, data, options) => renderNoDueCertificate(res, type.pdf, data, options);
-
   router.get('/:id/no-due-certificate', handle(async (req, res) => {
     res.json(await service.details(req.params.id));
   }));
 
-  router.post('/:id/no-due-certificate', handle(async (req, res) => {
-    const { created, view } = await service.issue(req.params.id, req.body);
+  router.post('/:id/no-due-certificate', requireAuth, handle(async (req, res) => {
+    const { created, view } = await service.issue(req.params.id, req.body, req.user);
     res.status(created ? 201 : 200).json(view);
   }));
 
-  router.post('/:id/no-due-certificate/cancel', requireAuth, handle(async (req, res) => {
-    res.json(await service.cancel(req.params.id, req.body, req.user));
+  router.put('/:id/no-due-certificate', requireAuth, handle(async (req, res) => {
+    res.json(await service.edit(req.params.id, req.body, req.user));
   }));
 
-  router.post('/:id/no-due-certificate/reissue', requireAuth, handle(async (req, res) => {
-    res.json(await service.reissue(req.params.id, req.body, req.user));
+  router.delete('/:id/no-due-certificate', requireAuth, handle(async (req, res) => {
+    res.json(await service.remove(req.params.id, req.query, req.user));
   }));
 
   router.get('/:id/no-due-certificate/pdf', handle(async (req, res) => {
     const record = await service.activeCertificatePdfData(req.params.id);
-    const filePath = sendPdf(res, record);
-    service.logDownload(req.params.id, filePath);
-  }));
-
-  router.get('/:id/no-due-certificate/history/:index/pdf', handle(async (req, res) => {
-    const { data, cancelled } = await service.cancelledCertificatePdfData(req.params.id, req.params.index);
-    sendPdf(res, data, { cancelled });
+    renderNoDueCertificate(res, type.pdf, record);
+    service.logDownload(req.params.id);
   }));
 }
 

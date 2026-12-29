@@ -1,17 +1,17 @@
 const PDFDocument = require('pdfkit');
 const path = require('path');
-const fs = require('fs');
-const { formatDay, formatMoment } = require('./certificateFormat');
+const { formatDay } = require('./certificateFormat');
 
 // The one renderer for every No Due Certificate (FD and Loan). What differs between the two
 // (title, wording, table rows) comes in as `spec`, from config/noDueCertificateTypes.js.
 //
-//   spec    { folder, title, numberLabel, numberValue(data), certify(data), rows(data), declaration }
+//   spec    { title, numberLabel, numberValue(data), certify(data), rows(data), declaration }
 //   data    the record, with the certificate's own fields (certificateNo, closureDate, closureAmount, address)
-//   options { cancelled: { cancelledAt, reason, replacedBy }  -> a CANCELLED copy, never saved to disk }
+//
+// The certificate is drawn fresh from `data` on every request and is only sent: no copy is saved on the server,
+// so a download can never show old values.
 
 const ASSETS_DIR = path.join(__dirname, '../assets');
-const RECEIPTS_DIR = path.join(__dirname, '../receipts');
 
 // Layout, in PDF points.
 const LEFT_X = 40;
@@ -23,7 +23,20 @@ const SIGNATURE_ROW_ABOVE_FOOTER = 65; // the signature row sits this far above 
 const DECLARATION_CLEARANCE = 10; // breathing space between the declaration and the signature row
 const ROW_HEIGHT = 24;
 
-const CANCELLED_RED = '#B42318';
+// No route that creates or edits a record puts any limit on `name`, and `address` only gets the LIMITS.addressMax
+// check when it is typed in through the certificate's own issue form (a record's own, separate address field, or a
+// hand-edited/imported one, can still hold anything). Without a render-time cap, an unusually long value makes a
+// certificate slow and heavy to draw (measured ~7.5s CPU / ~190MB at 90,000 characters) on every view of that
+// certificate, which is open to anyone and never cached (by design). This is a SAFETY BOUND only, far above any real
+// address or name: it must never reuse LIMITS.addressMax (that is a much smaller, different limit, for a freshly
+// typed address, chosen only to keep a NEW certificate on one page) — a legacy record's address is allowed to be
+// longer than that and still spill onto a second page, which the golden fd-two-pages test deliberately checks with
+// a genuine 1,490-character address. ADDRESS_RENDER_MAX stays far above any such real case, and far below the
+// attack size, so it never shortens an ordinary, already-valid name or address: a normal certificate looks exactly
+// as it always did.
+const NAME_MAX = 500; // no existing limit on a record's name to reuse, so a sensible, generous bound of its own
+const ADDRESS_RENDER_MAX = 5000; // well above the 1,490-character golden two-page address; far below the attack size
+const clipped = (value, max) => (typeof value === 'string' && value.length > max ? value.slice(0, max) : value);
 
 function drawHeader(doc, title) {
   try { doc.image(path.join(ASSETS_DIR, 'logo.png'), 40, 30, { width: 100 }); } catch (_) { /* logo is optional */ }
@@ -50,18 +63,6 @@ function drawFooter(doc, footerTop = doc.page.height - FOOTER_ZONE_HEIGHT) {
     .text('RPD – For Safe, Steady, Stable Growths', margin, footerTop + 70, { width: stampWidth + 50, align: 'left' });
 }
 
-// A big diagonal word behind the text, so a cancelled certificate can never pass as a valid one.
-function drawCancelledWatermark(doc) {
-  const word = 'CANCELLED';
-  const centreX = doc.page.width / 2;
-  const centreY = doc.page.height / 2 - 40;
-  doc.save();
-  doc.fillColor(CANCELLED_RED).fillOpacity(0.16).font('Helvetica-Bold').fontSize(96);
-  doc.rotate(-35, { origin: [centreX, centreY] });
-  doc.text(word, centreX - doc.widthOfString(word) / 2, centreY - 48, { lineBreak: false });
-  doc.restore();
-}
-
 // "Label : value", the value placed right after the label's measured width.
 function drawLabelled(doc, label, value, x, y) {
   doc.font('Times-Roman').fontSize(12);
@@ -70,56 +71,26 @@ function drawLabelled(doc, label, value, x, y) {
   doc.font('Times-Bold').fontSize(11).text(value || '', x + labelWidth + LABEL_GAP, y);
 }
 
-// Small lines under the number rows: what this certificate replaces, or how it was cancelled.
-function noteLines(data, cancelled) {
-  const lines = [];
-  if (cancelled) {
-    lines.push({ red: true, text: `CANCELLED on ${formatMoment(cancelled.cancelledAt)}. Reason: ${cancelled.reason}` });
-    if (cancelled.replacedBy) lines.push({ red: true, text: `Replaced by certificate No. ${cancelled.replacedBy}.` });
-  }
-  if (data.certificateReissuedFrom) {
-    lines.push({ red: false, text: `This certificate replaces No. ${data.certificateReissuedFrom}, which was cancelled.` });
-  }
-  return lines;
-}
-
-function renderNoDueCertificate(res, spec, data, options = {}) {
-  const { cancelled } = options;
+function renderNoDueCertificate(res, spec, data) {
   const doc = new PDFDocument({ margin: 40, size: 'A4' });
   const pageWidth = doc.page.width;
   const pageHeight = doc.page.height;
   const textWidth = pageWidth - 80;
 
   const safeCertNo = String(data.certificateNo).replace(/\//g, '-');
-  const downloadName = cancelled ? `${safeCertNo}-CANCELLED.pdf` : `${safeCertNo}.pdf`;
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${safeCertNo}.pdf"`);
+  res.setHeader('Cache-Control', 'no-store'); // the certificate can be edited: a saved copy would show old values
+  doc.pipe(res);
 
-  // The active certificate keeps a copy under receipts/, as before. A cancelled copy is only sent.
-  let filePath = null;
-  if (!cancelled) {
-    const pdfDir = path.join(RECEIPTS_DIR, spec.folder);
-    fs.mkdirSync(pdfDir, { recursive: true });
-    filePath = path.join(pdfDir, downloadName);
-    const writeStream = fs.createWriteStream(filePath);
-    writeStream.on('error', (err) => console.error('Could not save certificate copy:', err.message));
-    doc.pipe(writeStream);
-  }
-
-  if (res) {
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
-    doc.pipe(res);
-  }
-
-  // Every page after the first gets the same frame, header, footer and watermark.
+  // Every page after the first gets the same frame, header and footer.
   doc.on('pageAdded', () => {
     doc.rect(20, 20, doc.page.width - 40, doc.page.height - 40).stroke();
-    if (cancelled) drawCancelledWatermark(doc);
     drawHeader(doc, spec.title);
     drawFooter(doc);
   });
 
   doc.rect(20, 20, pageWidth - 40, pageHeight - 75).stroke();
-  if (cancelled) drawCancelledWatermark(doc);
   drawHeader(doc, spec.title);
 
   // Row 1: the record's number, and the date.
@@ -131,17 +102,12 @@ function renderNoDueCertificate(res, spec, data, options = {}) {
   y += 20;
   drawLabelled(doc, 'Certificate No :', data.certificateNo, LEFT_X, y);
 
-  y += 22;
-  for (const line of noteLines(data, cancelled)) {
-    doc.font('Times-Italic').fontSize(10).fillColor(line.red ? CANCELLED_RED : '#333333')
-      .text(line.text, LEFT_X, y, { width: textWidth });
-    y = doc.y + 2;
-  }
-  doc.fillColor('black');
-  y += 13;
+  y += 35; // the space below the number rows
 
-  // Certification paragraph.
-  doc.font('Times-Roman').fontSize(12).text(spec.certify(data), LEFT_X, y, { width: textWidth, align: 'left' });
+  // Certification paragraph. `certify()` is the one place name and address are drawn, so it is the one place
+  // that needs the render-time cap (see NAME_MAX and ADDRESS_RENDER_MAX above) — regardless of what is stored.
+  const certifyData = { ...data, name: clipped(data.name, NAME_MAX), address: clipped(data.address, ADDRESS_RENDER_MAX) };
+  doc.font('Times-Roman').fontSize(12).text(spec.certify(certifyData), LEFT_X, y, { width: textWidth, align: 'left' });
   y = doc.y + 14;
 
   // Details table.
@@ -185,7 +151,6 @@ function renderNoDueCertificate(res, spec, data, options = {}) {
   if (!needsNewPage) drawFooter(doc);
 
   doc.end();
-  return filePath;
 }
 
 module.exports = { renderNoDueCertificate };

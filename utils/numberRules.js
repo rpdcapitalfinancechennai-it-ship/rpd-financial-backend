@@ -4,6 +4,11 @@
 // This is the only place that knows the base.
 const SEQUENCE_BASE = 1000;
 
+// The No Due Certificate number prefixes: the one source of truth. config/noDueCertificateTypes.js's
+// `numberPrefix` reads these same constants, instead of writing the strings out a second time.
+const FD_NO_DUE_PREFIX = 'RPD/FD/NDC/';
+const LOAN_NO_DUE_PREFIX = 'RPD/L/NDC/';
+
 // 🔹 Global sequence helper (starts from 1)
 function nextSequence(lastSeq) {
   return lastSeq + 1;
@@ -21,12 +26,12 @@ function buildFDReceipt(seq) {
 
 // 🔹 FD No Due Certificate number builder (global sequence)
 function buildFDNoDueCertNo(seq) {
-  return `RPD/FD/NDC/${SEQUENCE_BASE + seq}`;
+  return `${FD_NO_DUE_PREFIX}${SEQUENCE_BASE + seq}`;
 }
 
 // 🔹 Loan No Due Certificate number builder (global sequence)
 function buildLoanNoDueCertNo(seq) {
-  return `RPD/L/NDC/${SEQUENCE_BASE + seq}`;
+  return `${LOAN_NO_DUE_PREFIX}${SEQUENCE_BASE + seq}`;
 }
 
 module.exports = {
@@ -35,4 +40,6 @@ module.exports = {
   buildFDReceipt,
   buildFDNoDueCertNo,
   buildLoanNoDueCertNo,
+  FD_NO_DUE_PREFIX,
+  LOAN_NO_DUE_PREFIX,
 };

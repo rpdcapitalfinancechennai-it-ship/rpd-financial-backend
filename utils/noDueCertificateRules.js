@@ -6,8 +6,6 @@ const { HttpError } = require('./httpError');
 const LIMITS = {
   amountMax: 100000000000, // a typing-mistake guard, far above any real deposit or loan
   addressMax: 250, // keeps the certificate on one page
-  reasonMin: 5,
-  reasonMax: 200,
 };
 
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -40,8 +38,11 @@ function parseAmount(value) {
 
 const asObject = (body) => (body && typeof body === 'object' && !Array.isArray(body) ? body : {});
 
+// The calendar day of a saved date, as 'YYYY-MM-DD' (in UTC, the way days are saved and printed).
+const dayOf = (date) => new Date(date).toISOString().slice(0, 10);
+
 const dayText = (date) => {
-  const [year, month, day] = new Date(date).toISOString().slice(0, 10).split('-');
+  const [year, month, day] = dayOf(date).split('-');
   return `${day}/${month}/${year}`;
 };
 
@@ -51,15 +52,16 @@ function failIfAny(errors) {
   }
 }
 
-// Date, amount and address of a certificate. `labels` and `depositDate` come from the record type.
-function checkDetails(body, { labels, depositDate }) {
-  const input = asObject(body);
+// The closure date and the closure amount: the two values staff give when issuing and may change later.
+// ONE check, used by issue and by edit, so the two can never disagree.
+// `labels` (the words for the messages) come from the record type, `depositDate` from the record.
+function checkClosure(input, { labels, depositDate }) {
   const errors = {};
 
   const closureDate = parseDay(input.closureDate);
   if (!closureDate) {
     errors.closureDate = `Enter the ${labels.dateNoun} as a real date.`;
-  } else if (depositDate && closureDate.toISOString().slice(0, 10) < new Date(depositDate).toISOString().slice(0, 10)) {
+  } else if (depositDate && dayOf(closureDate) < dayOf(depositDate)) {
     errors.closureDate = `The ${labels.dateNoun} cannot be before the ${labels.startNoun} (${dayText(depositDate)}).`;
   }
 
@@ -68,28 +70,34 @@ function checkDetails(body, { labels, depositDate }) {
     errors.closureAmount = `Enter the ${labels.amountNoun}: more than 0, with at most 2 decimals.`;
   }
 
+  return { value: { closureDate, closureAmount }, errors };
+}
+
+// The address printed on the certificate: cleaned and checked against the length limit. What a blank one
+// means is up to the caller (issue leaves any existing address alone; edit clears it to blank).
+function checkAddress(input) {
   const address = cleanText(input.address);
+  const errors = {};
   if (address.length > LIMITS.addressMax) {
     errors.address = `The address is too long (at most ${LIMITS.addressMax} characters).`;
   }
-
-  return { value: { closureDate, closureAmount, address: address || undefined }, errors };
+  return { value: address, errors };
 }
 
-// Why a certificate is being cancelled. Kept on the record for ever.
-function checkReason(body) {
-  const reason = cleanText(asObject(body).reason);
-  const errors = {};
-  if (!reason) errors.reason = 'Enter the reason.';
-  else if (reason.length < LIMITS.reasonMin) errors.reason = `The reason is too short (at least ${LIMITS.reasonMin} characters).`;
-  else if (reason.length > LIMITS.reasonMax) errors.reason = `The reason is too long (at most ${LIMITS.reasonMax} characters).`;
-  return { value: reason, errors };
+// Some record types ask the signed-in person to confirm something before a certificate is issued
+// (a loan: "fully repaid"). The type describes it as { field, message }, see config/noDueCertificateTypes.js.
+// Only the real boolean true counts: "true", 1 or "yes" do not.
+function checkConfirmation(input, confirmation) {
+  if (!confirmation) return { value: {}, errors: {} };
+  if (input[confirmation.field] === true) return { value: { [confirmation.field]: true }, errors: {} };
+  return { value: {}, errors: { [confirmation.field]: confirmation.message } };
 }
 
-// The certificate number the screen was showing. The change is applied only if it is still the active one.
+// The certificate number the screen was showing. The change is applied only if it is still the current one.
 // It is not a form field: a missing one means the screen is broken or out of date.
-function readExpectedCertificateNo(body) {
-  const value = asObject(body).certificateNo;
+// `source` is the request body (edit) or the query string (delete).
+function readExpectedCertificateNo(source) {
+  const value = asObject(source).certificateNo;
   if (typeof value !== 'string' || !value.trim()) {
     throw new HttpError(400, 'Reload the report and try again.');
   }
@@ -97,25 +105,35 @@ function readExpectedCertificateNo(body) {
 }
 
 // What each action may receive. Every wrong field is reported at once, so staff fix them in one go.
+// Fields that an action does not use are ignored, whatever the request carries.
+
+// Issue: date, amount, address, and the type's confirmation (if it has one).
+// `context` = { labels, depositDate, confirmation }, built from the record and its type.
 function readIssueInput(body, context) {
-  const details = checkDetails(body, context);
-  failIfAny(details.errors);
-  return details.value;
+  const input = asObject(body);
+  const closure = checkClosure(input, context);
+  const address = checkAddress(input);
+  const confirmed = checkConfirmation(input, context.confirmation);
+  failIfAny({ ...closure.errors, ...address.errors, ...confirmed.errors });
+  return { ...closure.value, address: address.value, confirmed: confirmed.value };
 }
 
-function readCancelInput(body) {
-  const expectedNo = readExpectedCertificateNo(body);
-  const reason = checkReason(body);
-  failIfAny(reason.errors);
-  return { expectedNo, reason: reason.value };
+// Edit: the certificate number the screen shows, and the new date, amount and (if given) address. A body with
+// no `address` key at all means "do not touch the address" (addressGiven: false) rather than "clear it", so a
+// caller that does not know about addresses, such as an older client, can never wipe one just by omitting it.
+function readEditInput(body, context) {
+  const input = asObject(body);
+  const expectedNo = readExpectedCertificateNo(input);
+  const closure = checkClosure(input, context);
+  const address = checkAddress(input);
+  failIfAny({ ...closure.errors, ...address.errors });
+  const addressGiven = Object.prototype.hasOwnProperty.call(input, 'address');
+  return { expectedNo, ...closure.value, address: address.value, addressGiven };
 }
 
-function readReissueInput(body, context) {
-  const expectedNo = readExpectedCertificateNo(body);
-  const reason = checkReason(body);
-  const details = checkDetails(body, context);
-  failIfAny({ ...reason.errors, ...details.errors });
-  return { expectedNo, reason: reason.value, details: details.value };
+// Delete: only the certificate number the screen shows, taken from the query string.
+function readDeleteInput(query) {
+  return { expectedNo: readExpectedCertificateNo(query) };
 }
 
-module.exports = { LIMITS, readIssueInput, readCancelInput, readReissueInput };
+module.exports = { LIMITS, dayOf, readIssueInput, readEditInput, readDeleteInput };

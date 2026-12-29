@@ -1,6 +1,6 @@
 const FD = require('../models/FD');
 const Loan = require('../models/loan');
-const { buildFDNoDueCertNo, buildLoanNoDueCertNo } = require('../utils/numberRules');
+const { buildFDNoDueCertNo, buildLoanNoDueCertNo, FD_NO_DUE_PREFIX, LOAN_NO_DUE_PREFIX } = require('../utils/numberRules');
 const { formatDay, formatAmount } = require('../utils/certificateFormat');
 
 // Everything that differs between an FD certificate and a Loan certificate, in ONE place.
@@ -10,6 +10,10 @@ const { formatDay, formatAmount } = require('../utils/certificateFormat');
 //   Model / depositDateField   where the record lives, and which date the closure may not precede
 //   numberPrefix / buildCertificateNo   the certificate number format
 //   recordNumber(record)       the number staff know the record by (FD no / loan no)
+//   recordExtras(record)       more facts about the record that the screen needs (a loan: its amount)
+//   issueConfirmation          a yes the signed-in person must give before a certificate is issued, as
+//                              { field, message } (a loan: "fully repaid"); null when there is none.
+//                              It is a CONFIRMATION by the person: the app holds no loan balance to check.
 //   labels                     words shown on the screen and in error messages
 //   pdf                        words and table rows printed on the certificate
 
@@ -17,10 +21,12 @@ const FD_CERTIFICATE = {
   kind: 'FD',
   Model: FD,
   notFoundMessage: 'fd not found',
-  numberPrefix: 'RPD/FD/NDC/',
+  numberPrefix: FD_NO_DUE_PREFIX,
   buildCertificateNo: buildFDNoDueCertNo,
   depositDateField: 'date',
   recordNumber: (record) => record.accountNo,
+  recordExtras: () => ({}),
+  issueConfirmation: null,
   labels: {
     title: 'FD No Due Certificate',
     recordNumber: 'FD No',
@@ -32,7 +38,6 @@ const FD_CERTIFICATE = {
     address: 'Depositor Address',
   },
   pdf: {
-    folder: 'fd',
     title: 'FIXED DEPOSIT – NO DUE CERTIFICATE',
     numberLabel: 'FD Account No :',
     certify: (r) =>
@@ -52,10 +57,15 @@ const LOAN_CERTIFICATE = {
   kind: 'LOAN',
   Model: Loan,
   notFoundMessage: 'Loan not found',
-  numberPrefix: 'RPD/L/NDC/',
+  numberPrefix: LOAN_NO_DUE_PREFIX,
   buildCertificateNo: buildLoanNoDueCertNo,
   depositDateField: 'loanOpenDate',
   recordNumber: (record) => record.loanNo,
+  recordExtras: (record) => ({ loanAmount: record.loanAmount }),
+  issueConfirmation: {
+    field: 'loanFullyRepaid',
+    message: 'Please tick the box to confirm the loan is fully repaid and the balance is zero.',
+  },
   labels: {
     title: 'Loan No Due Certificate',
     recordNumber: 'Loan No',
@@ -65,9 +75,9 @@ const LOAN_CERTIFICATE = {
     amount: 'Total Amount Paid (₹)',
     amountNoun: 'total amount paid',
     address: 'Customer Address',
+    confirmRepaid: 'I confirm this loan is fully repaid and the balance is zero',
   },
   pdf: {
-    folder: 'loan',
     title: 'LOAN NO DUE CERTIFICATE',
     numberLabel: 'Loan Account No :',
     certify: (r) =>

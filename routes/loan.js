@@ -3,7 +3,6 @@ const Loan = require('../models/loan');
 const { loanPdf } = require('../utils/pdfLoan'); // adjust path if utils is elsewhere
 const { registerNoDueCertificateRoutes } = require('./noDueCertificateRoutes');
 const { LOAN_CERTIFICATE } = require('../config/noDueCertificateTypes');
-const { nextSequence } = require('../utils/numberRules');
 
 const router = express.Router();
 
@@ -96,7 +95,7 @@ router.get('/:id/pdf', async (req, res) => {
   }
 });
 
-// No Due Certificate: issue, cancel, reissue and download. Shared with FDs, see noDueCertificateRoutes.js
+// No Due Certificate: issue, edit, delete and download. Shared with FDs, see noDueCertificateRoutes.js
 registerNoDueCertificateRoutes(router, LOAN_CERTIFICATE);
 
 module.exports = router;

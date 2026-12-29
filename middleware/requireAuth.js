@@ -3,7 +3,7 @@ const User = require('../models/User');
 const { JWT_SECRET } = require('../config/jwt');
 
 // Lets a request through only with a valid login token ("Authorization: Bearer <token>").
-// Used on actions that change or cancel an issued document. Sets req.user for the audit trail.
+// Used on actions that issue, edit or delete a document. Sets req.user for the audit trail.
 async function requireAuth(req, res, next) {
   const [scheme, token] = (req.get('authorization') || '').split(' ');
   const reject = (message) => {
@@ -24,6 +24,8 @@ async function requireAuth(req, res, next) {
     if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError' || err.name === 'NotBeforeError') {
       return reject('Your login has expired. Please sign in again.');
     }
+    // A correctly signed token whose id is not even a valid user id (the lookup cannot read it) names no user: the same as an unknown user.
+    if (err.name === 'CastError') return reject('Please sign in again.');
     return next(err);
   }
 }
