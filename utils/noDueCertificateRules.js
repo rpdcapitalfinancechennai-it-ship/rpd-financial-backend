@@ -136,4 +136,4 @@ function readDeleteInput(query) {
   return { expectedNo: readExpectedCertificateNo(query) };
 }
 
-module.exports = { LIMITS, dayOf, readIssueInput, readEditInput, readDeleteInput };
+module.exports = { LIMITS, dayOf, cleanText, readIssueInput, readEditInput, readDeleteInput };

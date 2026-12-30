@@ -5,7 +5,7 @@ const { renderNoDueCertificate } = require('../utils/pdfNoDueCertificate');
 
 // Adds the No Due Certificate endpoints to an FD or Loan router. Same endpoints, same rules for both:
 //
-//   GET    /:id/no-due-certificate                  open.     the certificate (if any) and the screen's labels and limits
+//   GET    /:id/no-due-certificate                  sign-in.  the certificate (if any) and the screen's labels and limits
 //   POST   /:id/no-due-certificate                  sign-in.  issue. body: closureDate, closureAmount, address,
 //                                                             and for a loan loanFullyRepaid (true)
 //                                                             (changes nothing if the record already has a certificate)
@@ -13,8 +13,9 @@ const { renderNoDueCertificate } = require('../utils/pdfNoDueCertificate');
 //   DELETE /:id/no-due-certificate?certificateNo=   sign-in.  delete (soft delete): the number is retired for ever
 //   GET    /:id/no-due-certificate/pdf              open.     the certificate, drawn fresh from the saved record
 //
-// GET stays open because a browser link cannot send a token. No open reply carries the certificate log
-// or a staff e-mail. Every change is written to the log with the signed-in user (req.user).
+// Only GET pdf stays open: it is opened as a plain link/new tab, which cannot send a token. GET details is
+// called from code (axios), the same as POST/PUT/DELETE, so it sends one the same way. No open reply carries
+// the certificate log or a staff e-mail. Every change is written to the log with the signed-in user (req.user).
 //
 // Status codes: 200 done (or nothing to change), 201 issued, 400 a field to correct (with `fields`) or
 // no certificate to download yet, 401 sign in, 404 not found (the record, or its certificate),
@@ -43,7 +44,7 @@ function registerNoDueCertificateRoutes(router, type) {
     }
   };
 
-  router.get('/:id/no-due-certificate', handle(async (req, res) => {
+  router.get('/:id/no-due-certificate', requireAuth, handle(async (req, res) => {
     res.json(await service.details(req.params.id));
   }));
 

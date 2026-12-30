@@ -189,7 +189,9 @@ function createNoDueCertificateService(type) {
   const sameAmount = (a, b) => (a == null || b == null ? a == null && b == null : Number(a) === Number(b));
   const sameClosure = (a, b) => sameDay(a.closureDate, b.closureDate) && sameAmount(a.closureAmount, b.closureAmount);
   // Blank, missing and null all read as "no address", the same way the rest of the address handling treats them.
-  const sameAddress = (a, b) => (a || '') === (b || '');
+  // Both sides are cleaned the same way before comparing: a stored address that predates this cleaning (or was
+  // written straight to the database) must not look "changed" just because cleaning it up now alters its text.
+  const sameAddress = (a, b) => rules.cleanText(a || '') === rules.cleanText(b || '');
 
   // What the rules need to know about the record being certified.
   const validationContext = (record) => ({
@@ -210,7 +212,7 @@ function createNoDueCertificateService(type) {
   // What the screen receives after every action, and when it opens the dialog. One shape.
   // `certificateNo` and `closureDate` repeat the certificate's two fields that a report row
   // carries, so a screen can update its row from this reply. The log is never part of it:
-  // this reply is open (no sign-in), and the log names staff.
+  // it names staff, and no screen needs it here.
   function view(record) {
     const hasCertificate = Boolean(record.certificateNo);
     return {
