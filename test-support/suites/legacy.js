@@ -231,6 +231,21 @@ module.exports = function legacySuite() {
           const brokenNumber = (await h.rawRecord(k, brokenToo)).certificateNo;
           assert.equal((await h.removeReply(k, brokenToo, brokenNumber)).status, 200);
         });
+
+        it('an edit that resends a messy legacy address unchanged is still a no-op: nothing is written or logged', async () => {
+          // The dialog always prefills the address box with the stored value and resends it, even on an edit
+          // that is only meant to change the date or amount. Older/hand-edited data (like this one) was never
+          // cleaned up, so it can hold extra spaces or a tab; resending the exact same text must still count
+          // as "no change", not an address change.
+          const number = `${k.prefix}${(await h.highestIn(k)) + 90}`;
+          const messyAddress = '12  Legacy  Road,\tChennai  600001 ';
+          const id = await h.insertLegacyCertificate(k, number, '2026-12-01', 50000, { address: messyAddress });
+          const saved = h.plain(await h.rawRecord(k, id));
+
+          const reply = await h.editReply(k, id, number, { closureDate: '2026-12-01', closureAmount: '50000', address: messyAddress });
+          assert.equal(reply.status, 200, reply.text);
+          assert.deepEqual(h.plain(await h.rawRecord(k, id)), saved, 'nothing was written: date, amount and address were all the same');
+        });
       });
     }
   });

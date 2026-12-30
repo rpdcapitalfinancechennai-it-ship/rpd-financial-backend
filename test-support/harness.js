@@ -365,7 +365,9 @@ const issueBody = (k, over = {}) => ({
 const base = (k, id) => `/api/${k.kind}/${id}/no-due-certificate`;
 const sequenceOf = (certificateNo) => Number(String(certificateNo).split('/').pop());
 
-const viewReply = (k, id, opts) => api('GET', base(k, id), opts);
+// GET details now needs sign-in (see routes/noDueCertificateRoutes.js), so unless a test says otherwise, this
+// sends the staff token, the same as every other call here that does not explicitly ask for `auth: null`.
+const viewReply = (k, id, opts) => api('GET', base(k, id), { auth: state.staff.token, ...opts });
 const issueReply = (k, id, over, opts) => api('POST', base(k, id), { body: issueBody(k, over), ...opts });
 const editReply = (k, id, certificateNo, over, opts) =>
   api('PUT', base(k, id), { body: { certificateNo, closureDate: '2026-12-05', closureAmount: '115000', ...over }, ...opts });

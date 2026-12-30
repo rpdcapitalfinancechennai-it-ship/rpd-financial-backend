@@ -26,15 +26,11 @@ module.exports = function publicReadsSuite() {
   describe('open routes, removed routes and CORS', () => {
     for (const k of KINDS) {
       describe(k.name, () => {
-        it('GET details, GET pdf and GET /api/report need no sign-in, and show no staff e-mail and no log', async (t) => {
+        it('GET pdf and GET /api/report need no sign-in, and show no staff e-mail and no log', async (t) => {
           const { id } = await recordWithLog(k);
           const log = await h.logOf(k, id);
           assert.deepEqual(log.map((line) => line.action), ['issued', 'edited', 'deleted', 'issued']);
           assert.deepEqual(new Set(log.map((line) => line.by)), new Set([h.STAFF_EMAIL, h.SECOND_EMAIL]), 'the log really names both people');
-
-          const view = await h.viewReply(k, id, { auth: null });
-          assert.equal(view.status, 200);
-          h.assertNoStaffData(view.text, 'GET details');
 
           const pdf = await h.pdfReply(k, id, { auth: null });
           assert.equal(pdf.status, 200);
@@ -51,6 +47,18 @@ module.exports = function publicReadsSuite() {
           }
         });
 
+        it('GET details needs sign-in, and shows no staff e-mail and no log even to a signed-in caller', async () => {
+          const { id } = await recordWithLog(k);
+
+          for (const opts of [{ auth: null }, { auth: 'junk' }, { authorization: 'Basic abc' }, { auth: h.tokenFor(h.state.staff.id, { expiresIn: -10 }) }]) {
+            assert.equal((await h.viewReply(k, id, opts)).status, 401, JSON.stringify(opts));
+          }
+
+          const view = await h.viewReply(k, id, { auth: h.state.staff.token });
+          assert.equal(view.status, 200);
+          h.assertNoStaffData(view.text, 'GET details');
+        });
+
         it('the replies of issue, edit and delete carry no log and no e-mail either', async () => {
           const record = await k.make();
           const issued = await h.issueReply(k, record._id);
@@ -62,10 +70,9 @@ module.exports = function publicReadsSuite() {
           }
         });
 
-        it('an open route does not need a token and does not mind a bad one', async () => {
+        it('GET pdf does not need a token and does not mind a bad one', async () => {
           const { id } = await h.makeIssued(k);
           for (const opts of [{ auth: null }, { auth: 'junk' }, { authorization: 'Basic abc' }, { auth: h.tokenFor(h.state.staff.id, { expiresIn: -10 }) }]) {
-            assert.equal((await h.viewReply(k, id, opts)).status, 200);
             assert.equal((await h.pdfReply(k, id, opts)).status, 200);
           }
         });
